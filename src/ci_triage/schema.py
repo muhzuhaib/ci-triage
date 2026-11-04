@@ -73,6 +73,19 @@ idempotency_keys = Table(
 )
 
 
+#: An answer that has been paid for and not yet delivered, one per run. It lives
+#: only between the commit and the post: a retry of the post reads it here instead
+#: of buying the same answer again, and a delivered answer's row is removed.
+unposted_answers = Table(
+    "unposted_answers",
+    metadata,
+    Column("run_id", String(128), primary_key=True),
+    Column("diagnosis", Text, nullable=False),
+    Column("body", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+)
+
+
 #: One row per triage job: the unit the state machine retries, buries and
 #: replays. ``idempotency_key`` is unique, so the job cannot be created twice for
 #: one event however many times a delivery is retried -- the same constraint

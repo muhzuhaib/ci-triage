@@ -34,7 +34,11 @@ costs more than its plan.
 **Paying for an answer and then failing to post it is not a reason to throw the
 answer away.** If the run has no pull request to comment on, the diagnosis is
 recorded as the job's result and the job succeeds. Burying it would discard
-something already paid for, and a redelivery would then pay for it again.
+something already paid for, and a redelivery would then pay for it again. For the
+same reason the answer is kept in the ledger from the commit until it is delivered:
+a post that fails is retried with the answer it already bought, so a 502 from
+GitHub costs one more request and no more money, even when the ceiling could not
+cover a second call.
 """
 
 from __future__ import annotations
@@ -44,7 +48,7 @@ from dataclasses import dataclass
 
 from .budget import Ledger
 from .estimate import CallPlan, EstimateError, budget_input_chars, plan_call_for_text
-from .github import GitHubClient, NoPullRequest
+from .github import GitHubClient, JobRef, NoPullRequest
 from .github import marker_for
 from .logs import LogSection, PreparedLog, prepare_log
 from .money import format_micros
@@ -169,6 +173,65 @@ def run_triage(
         # nothing to spend money on.
         return TriageOutcome(f"{repo}#{run_id}.{run_attempt}: no failed jobs to read")
 
+    kept = ledger.unposted_answer(job.run_id)
+    if kept is not None:
+        answer, body, plan, log = kept.diagnosis, kept.body, None, None
+    else:
+        answer, body, plan, log = _buy_answer(
+            job,
+            repo=repo,
+            failed=failed,
+            client=client,
+            ledger=ledger,
+            price=price,
+            diagnose=diagnose,
+            instruction=instruction,
+            max_output_tokens=max_output_tokens,
+        )
+
+    marker = marker_for(job.run_id)
+    head_sha = next((ref.head_sha for ref in failed if ref.head_sha), None)
+    try:
+        if head_sha is None:
+            raise NoPullRequest(f"no head sha on any failed job of {job.run_id}")
+        number = client.pull_request_for(repo, head_sha)
+    except NoPullRequest as exc:
+        # Paid for and useful, with nowhere to put it. Recorded on the job so it
+        # is not lost, and *not* raised: dead-lettering here would throw away an
+        # answer that has already been bought, and a redelivery would buy it again.
+        ledger.forget_answer(job.run_id)
+        return TriageOutcome(
+            f"{job.run_id}: diagnosed, not posted ({exc})",
+            diagnosis=answer,
+            plan=plan,
+            log=log,
+        )
+
+    posted = client.upsert_comment(repo, number, marker=marker, body=body)
+    ledger.forget_answer(job.run_id)
+    verb = "updated" if posted.updated else "posted"
+    return TriageOutcome(
+        f"{job.run_id}: {verb} comment on #{number} ({posted.url})",
+        diagnosis=answer,
+        comment_url=posted.url,
+        plan=plan,
+        log=log,
+    )
+
+
+def _buy_answer(
+    job: TriageJob,
+    *,
+    repo: str,
+    failed: list[JobRef],
+    client: GitHubClient,
+    ledger: Ledger,
+    price: ModelPrice,
+    diagnose: Diagnose,
+    instruction: str,
+    max_output_tokens: int,
+) -> tuple[str, str, CallPlan, PreparedLog]:
+    """Spend the run's money on an answer and keep it until it is delivered."""
     remaining = ledger.spend(job.run_id).remaining_micros
     try:
         affordable = budget_input_chars(
@@ -208,29 +271,5 @@ def run_triage(
     ledger.commit(reservation, diagnosis.cost_micros)
 
     body = render_comment(diagnosis, plan, log)
-    marker = marker_for(job.run_id)
-    head_sha = next((ref.head_sha for ref in failed if ref.head_sha), None)
-    try:
-        if head_sha is None:
-            raise NoPullRequest(f"no head sha on any failed job of {job.run_id}")
-        number = client.pull_request_for(repo, head_sha)
-    except NoPullRequest as exc:
-        # Paid for and useful, with nowhere to put it. Recorded on the job so it
-        # is not lost, and *not* raised: dead-lettering here would throw away an
-        # answer that has already been bought, and a redelivery would buy it again.
-        return TriageOutcome(
-            f"{job.run_id}: diagnosed, not posted ({exc})",
-            diagnosis=diagnosis.text,
-            plan=plan,
-            log=log,
-        )
-
-    posted = client.upsert_comment(repo, number, marker=marker, body=body)
-    verb = "updated" if posted.updated else "posted"
-    return TriageOutcome(
-        f"{job.run_id}: {verb} comment on #{number} ({posted.url})",
-        diagnosis=diagnosis.text,
-        comment_url=posted.url,
-        plan=plan,
-        log=log,
-    )
+    ledger.keep_answer(job.run_id, diagnosis=diagnosis.text, body=body)
+    return diagnosis.text, body, plan, log

@@ -14,6 +14,9 @@ completed. Every version from 0.5.0 onward is tagged when it is released.
 
 ### Fixed
 
+- A comment POST that fails is retried with the diagnosis already paid for, so a 502 from GitHub
+  costs no more money and the answer still reaches the pull request at the ceiling. New table
+  `unposted_answers`, created by `create_all`.
 - A GitHub 429 is always retried, including one with no rate-limit headers, and a Retry-After
   given as an HTTP-date is honoured. Such a 429 used to be dead-lettered on its first attempt.
 - An `X-Hub-Signature-256` header containing non-ASCII bytes is now refused with a 401, like any

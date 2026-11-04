@@ -60,11 +60,11 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from sqlalchemy import Engine, select, update
+from sqlalchemy import Engine, delete, select, update
 from sqlalchemy.exc import IntegrityError
 
 from .money import format_micros
-from .schema import reservations, run_budgets
+from .schema import reservations, run_budgets, unposted_answers
 
 HELD = "held"
 COMMITTED = "committed"
@@ -134,6 +134,14 @@ class RunSpend:
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+@dataclass(frozen=True)
+class UnpostedAnswer:
+    """An answer the run has paid for and has not delivered yet."""
+
+    diagnosis: str
+    body: str
 
 
 class Ledger:
@@ -403,6 +411,37 @@ class Ledger:
             self._settle_hold(row.id, run_id, row.held_micros, RECLAIMED)
             for row in stale
         )
+
+    # ---------------------------------------------------------- unposted answers
+
+    def keep_answer(self, run_id: str, *, diagnosis: str, body: str) -> None:
+        """Hold a paid-for answer until it is delivered.
+
+        The first answer stands: a worker whose lease expired mid-call can arrive
+        second, and its answer has no better claim than the one already kept.
+        """
+        try:
+            with self._engine.begin() as conn:
+                conn.execute(
+                    unposted_answers.insert().values(
+                        run_id=run_id, diagnosis=diagnosis, body=body, created_at=_now()
+                    )
+                )
+        except IntegrityError:
+            pass
+
+    def unposted_answer(self, run_id: str) -> UnpostedAnswer | None:
+        """The answer this run paid for and has not delivered, if there is one."""
+        with self._engine.begin() as conn:
+            row = conn.execute(
+                select(unposted_answers).where(unposted_answers.c.run_id == run_id)
+            ).one_or_none()
+        return None if row is None else UnpostedAnswer(row.diagnosis, row.body)
+
+    def forget_answer(self, run_id: str) -> None:
+        """The answer reached its destination, so nothing is left to protect."""
+        with self._engine.begin() as conn:
+            conn.execute(delete(unposted_answers).where(unposted_answers.c.run_id == run_id))
 
     # ------------------------------------------------------------------ reads
 

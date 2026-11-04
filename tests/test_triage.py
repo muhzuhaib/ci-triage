@@ -299,6 +299,83 @@ def test_the_state_machine_runs_the_handler_and_records_the_comment(engine, ledg
     assert "posted comment on #7" in store.get(result.job.id).result
 
 
+def _post_fails_once(record):
+    """GitHub answers 502 to the first comment POST and 201 to the next."""
+    inner = api_handler(record=record)
+    posts = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            posts.append(request)
+            if len(posts) == 1:
+                return httpx.Response(502, text="Bad Gateway")
+        return inner(request)
+
+    return handler
+
+
+def _retry_after_a_failed_post(engine, ledger, diagnose, record):
+    store = JobStore(engine)
+    store.enqueue("workflow_run:muhzuhaib/ci-triage:42:1:completed", RUN_KEY)
+    handler = make_handler(
+        client=client_for(_post_fails_once(record)),
+        ledger=ledger,
+        price=PRICE,
+        diagnose=diagnose,
+    )
+    first = process_next(store, handler, worker="worker-1")
+    assert first is not None
+    assert first.outcome != RECORDED
+    second = process_next(
+        store, handler, worker="worker-1", now=datetime(2099, 1, 1, tzinfo=timezone.utc)
+    )
+    assert second is not None
+    return second
+
+
+def test_a_failed_comment_post_does_not_pay_for_the_diagnosis_again(engine, ledger):
+    ledger.open_run(RUN_KEY, dollars_to_micros("0.05"))
+    calls = []
+    record = {}
+
+    def counting(prompt: str, plan: CallPlan) -> Diagnosis:
+        calls.append(prompt)
+        return cheap_diagnosis(prompt, plan)
+
+    second = _retry_after_a_failed_post(engine, ledger, counting, record)
+
+    assert second.outcome == RECORDED
+    assert len(calls) == 1
+    assert ledger.spend(RUN_KEY).spent_micros == 1_200
+    assert "The build failed at line 399." in record["created"]
+
+
+def test_an_answer_that_spent_the_ceiling_still_gets_posted(engine, ledger):
+    """The retry cannot afford a second call, and does not need one."""
+    ledger.open_run(RUN_KEY, dollars_to_micros("0.05"))
+    record = {}
+
+    def nearly_all_of_it(prompt: str, plan: CallPlan) -> Diagnosis:
+        return Diagnosis(text="The build failed at line 399.", cost_micros=49_990)
+
+    second = _retry_after_a_failed_post(engine, ledger, nearly_all_of_it, record)
+
+    assert second.outcome == RECORDED
+    assert "The build failed at line 399." in record["created"]
+
+
+def test_a_delivered_answer_is_not_kept(job, ledger):
+    run_triage(
+        job,
+        client=client_for(api_handler()),
+        ledger=ledger,
+        price=PRICE,
+        diagnose=cheap_diagnosis,
+    )
+
+    assert ledger.unposted_answer(RUN_KEY) is None
+
+
 def test_a_missing_repository_is_buried_without_burning_three_attempts(engine, ledger):
     ledger.open_run(RUN_KEY, dollars_to_micros("0.05"))
     store = JobStore(engine)
