@@ -26,13 +26,18 @@ from sqlalchemy import (
 
 metadata = MetaData()
 
+#: A ledger run id is ``owner/repo#run.attempt``. GitHub allows 39 characters of
+#: owner and 100 of repository, and the two integers are 64-bit at most, so the
+#: longest is 180. Postgres enforces this length and SQLite does not.
+RUN_ID_LENGTH = 200
+
 #: One row per logical run. ``ceiling_micros`` is the hard per-run spend limit;
 #: the invariant the ledger enforces is
 #: ``spent_micros + reserved_micros <= ceiling_micros``.
 run_budgets = Table(
     "run_budgets",
     metadata,
-    Column("run_id", String(128), primary_key=True),
+    Column("run_id", String(RUN_ID_LENGTH), primary_key=True),
     Column("ceiling_micros", BigInteger, nullable=False),
     Column("spent_micros", BigInteger, nullable=False, default=0),
     Column("reserved_micros", BigInteger, nullable=False, default=0),
@@ -46,7 +51,7 @@ reservations = Table(
     "reservations",
     metadata,
     Column("id", String(64), primary_key=True),
-    Column("run_id", String(128), nullable=False),
+    Column("run_id", String(RUN_ID_LENGTH), nullable=False),
     Column("held_micros", BigInteger, nullable=False),
     Column("actual_micros", BigInteger, nullable=True),
     Column("state", String(16), nullable=False),
@@ -65,7 +70,7 @@ idempotency_keys = Table(
     "idempotency_keys",
     metadata,
     Column("key", String(255), primary_key=True),
-    Column("run_id", String(128), nullable=False),
+    Column("run_id", String(RUN_ID_LENGTH), nullable=False),
     Column("state", String(16), nullable=False),
     Column("result", Text, nullable=True),
     Column("created_at", DateTime(timezone=True), nullable=False),
@@ -79,7 +84,7 @@ idempotency_keys = Table(
 unposted_answers = Table(
     "unposted_answers",
     metadata,
-    Column("run_id", String(128), primary_key=True),
+    Column("run_id", String(RUN_ID_LENGTH), primary_key=True),
     Column("diagnosis", Text, nullable=False),
     Column("body", Text, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
@@ -97,7 +102,7 @@ triage_jobs = Table(
     metadata,
     Column("id", String(64), primary_key=True),
     Column("idempotency_key", String(255), nullable=False, unique=True),
-    Column("run_id", String(128), nullable=False),
+    Column("run_id", String(RUN_ID_LENGTH), nullable=False),
     Column("state", String(16), nullable=False),
     Column("attempt", Integer, nullable=False, default=0),
     Column("max_attempts", Integer, nullable=False),

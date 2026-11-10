@@ -12,6 +12,7 @@ from ci_triage.schema import (
     reservations,
     run_budgets,
     triage_jobs,
+    unposted_answers,
 )
 from ci_triage.schema import create_engine_for
 
@@ -36,7 +37,7 @@ def engine(tmp_path):
         create_all(eng)
         # Shared database, so clear it rather than recreating it per test.
         with eng.begin() as conn:
-            for table in (triage_jobs, idempotency_keys, reservations, run_budgets):
+            for table in (triage_jobs, idempotency_keys, reservations, run_budgets, unposted_answers):
                 conn.execute(delete(table))
     else:
         eng = create_engine_for(f"sqlite:///{tmp_path / 'test.db'}")

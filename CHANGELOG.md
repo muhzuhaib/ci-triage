@@ -14,6 +14,12 @@ completed. Every version from 0.5.0 onward is tagged when it is released.
 
 ### Fixed
 
+- A repository with a long name no longer fails on Postgres: the `run_id` columns
+  now hold the longest id GitHub can produce. `create_all` does not alter existing
+  tables, so an existing database needs `ALTER COLUMN run_id TYPE varchar(200)` on
+  `run_budgets`, `reservations`, `idempotency_keys`, `triage_jobs` and
+  `unposted_answers`.
+
 - A comment POST that fails is retried with the diagnosis already paid for, so a 502 from GitHub
   costs no more money and the answer still reaches the pull request at the ceiling. New table
   `unposted_answers`, created by `create_all`.
