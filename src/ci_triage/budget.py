@@ -247,10 +247,21 @@ class Ledger:
             purpose=purpose,
         )
 
-    def commit(self, reservation: Reservation, actual_micros: int) -> None:
+    def commit(
+        self,
+        reservation: Reservation,
+        actual_micros: int,
+        *,
+        keep: tuple[str, str] | None = None,
+    ) -> None:
         """Settle a reservation with the cost the provider actually reported.
 
         The held amount is released and ``actual_micros`` is recorded as spent.
+
+        ``keep`` is the paid-for answer as ``(diagnosis, body)``. It is written
+        in the same transaction as the charge, so a worker killed at any point
+        leaves both or neither: a charge with no answer kept would send the
+        retry back to the provider to buy the same diagnosis twice.
 
         If the actual cost exceeds what was held, the excess is recorded in
         ``overrun_micros`` and *is* charged. That is deliberate: the ledger's
@@ -297,6 +308,7 @@ class Ledger:
                         overrun_micros=run_budgets.c.overrun_micros + overrun,
                     )
                 )
+                self._keep_in(conn, reservation.run_id, keep)
                 return
 
             # Not held any more. Either this call is a repeat -- in which case
@@ -327,6 +339,7 @@ class Ledger:
                     overrun_micros=run_budgets.c.overrun_micros + actual_micros,
                 )
             )
+            self._keep_in(conn, reservation.run_id, keep)
 
     def _settle_hold(
         self, reservation_id: str, run_id: str, held_micros: int, state: str
@@ -413,6 +426,27 @@ class Ledger:
         )
 
     # ---------------------------------------------------------- unposted answers
+
+    @staticmethod
+    def _keep_in(conn, run_id: str, keep: tuple[str, str] | None) -> None:
+        """Write the answer on ``conn``, inside the caller's transaction.
+
+        The first answer stands, as in :meth:`keep_answer`; the existence check
+        replaces catching ``IntegrityError``, which would abort a Postgres
+        transaction that is also carrying the charge.
+        """
+        if keep is None:
+            return
+        diagnosis, body = keep
+        held = conn.execute(
+            select(unposted_answers.c.run_id).where(unposted_answers.c.run_id == run_id)
+        ).first()
+        if held is None:
+            conn.execute(
+                unposted_answers.insert().values(
+                    run_id=run_id, diagnosis=diagnosis, body=body, created_at=_now()
+                )
+            )
 
     def keep_answer(self, run_id: str, *, diagnosis: str, body: str) -> None:
         """Hold a paid-for answer until it is delivered.

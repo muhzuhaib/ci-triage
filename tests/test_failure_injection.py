@@ -198,9 +198,9 @@ class CrashingLedger(Ledger):
         self._die("after-reserve")
         return reservation
 
-    def commit(self, reservation, actual_micros: int) -> None:  # type: ignore[override]
+    def commit(self, reservation, actual_micros: int, **kwargs) -> None:  # type: ignore[override]
         self._die("before-commit")
-        super().commit(reservation, actual_micros)
+        super().commit(reservation, actual_micros, **kwargs)
         self._die("after-commit")
 
 

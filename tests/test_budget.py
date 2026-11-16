@@ -156,3 +156,43 @@ def test_negative_amounts_are_rejected(ledger: Ledger):
     res = ledger.reserve("r1", 100)
     with pytest.raises(ValueError):
         ledger.commit(res, -1)
+
+
+def test_commit_keeps_the_answer_in_the_same_transaction(ledger: Ledger):
+    ledger.open_run("r1", 10_000)
+    res = ledger.reserve("r1", 4_000)
+
+    ledger.commit(res, 2_500, keep=("it broke", "it broke, said in full"))
+
+    assert ledger.spend("r1").spent_micros == 2_500
+    kept = ledger.unposted_answer("r1")
+    assert kept is not None
+    assert (kept.diagnosis, kept.body) == ("it broke", "it broke, said in full")
+
+
+def test_a_failed_keep_rolls_the_commit_back(ledger: Ledger):
+    # If the answer cannot be written, the charge must not stand alone: that is
+    # the state a crash between the two writes used to leave behind.
+    ledger.open_run("r1", 10_000)
+    res = ledger.reserve("r1", 4_000)
+
+    with pytest.raises(Exception):
+        ledger.commit(res, 2_500, keep=(None, "body"))  # type: ignore[arg-type]
+
+    spend = ledger.spend("r1")
+    assert spend.spent_micros == 0
+    assert spend.reserved_micros == 4_000
+    assert ledger.unposted_answer("r1") is None
+
+
+def test_the_first_kept_answer_stands_when_a_second_commit_arrives(ledger: Ledger):
+    ledger.open_run("r1", 10_000)
+    first = ledger.reserve("r1", 3_000)
+    second = ledger.reserve("r1", 3_000)
+
+    ledger.commit(first, 1_000, keep=("first", "first body"))
+    ledger.commit(second, 1_000, keep=("second", "second body"))
+
+    kept = ledger.unposted_answer("r1")
+    assert kept is not None and kept.diagnosis == "first"
+    assert ledger.spend("r1").spent_micros == 2_000

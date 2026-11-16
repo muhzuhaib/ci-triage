@@ -490,3 +490,57 @@ def test_a_budget_that_leaves_no_room_for_the_log_is_not_spent(engine, ledger):
     assert outcomes, "the sweep never reached a diagnosis"
     assert all(o.log.kept_chars > 0 for o in outcomes)
     assert all(len(p) > 0 for p in calls)
+
+
+class KilledBetween(BaseException):
+    """A worker killed outright: ``process_next`` catches Exception, not this."""
+
+
+def test_a_kill_right_after_the_commit_does_not_pay_for_the_diagnosis_again(
+    engine, ledger, monkeypatch
+):
+    """The money is committed; the process dies before the answer is kept.
+
+    The worker is killed with a BaseException the moment the commit returns, the
+    way SIGKILL would leave it. Whatever the handler writes after the commit never
+    happens. The replacement attempt must still find the answer the first one paid
+    for, so the provider is called once and the ledger shows one charge.
+    """
+    ledger.open_run(RUN_KEY, dollars_to_micros("0.05"))
+    store = JobStore(engine)
+    store.enqueue("workflow_run:muhzuhaib/ci-triage:42:1:completed", RUN_KEY)
+    calls = []
+    record = {}
+
+    def counting(prompt: str, plan: CallPlan) -> Diagnosis:
+        calls.append(prompt)
+        return cheap_diagnosis(prompt, plan)
+
+    real_commit = Ledger.commit
+    armed = [True]
+
+    def dies_after_commit(self, *args, **kwargs):
+        real_commit(self, *args, **kwargs)
+        if armed[0]:
+            armed[0] = False
+            raise KilledBetween("right after the commit")
+
+    monkeypatch.setattr(Ledger, "commit", dies_after_commit)
+    handler = make_handler(
+        client=client_for(api_handler(record=record)),
+        ledger=ledger,
+        price=PRICE,
+        diagnose=counting,
+    )
+
+    with pytest.raises(KilledBetween):
+        process_next(store, handler, worker="doomed")
+    second = process_next(
+        store, handler, worker="replacement", now=datetime(2099, 1, 1, tzinfo=timezone.utc)
+    )
+
+    assert second is not None
+    assert second.outcome == RECORDED
+    assert len(calls) == 1
+    assert ledger.spend(RUN_KEY).spent_micros == 1_200
+    assert "The build failed at line 399." in record["created"]

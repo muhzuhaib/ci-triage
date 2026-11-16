@@ -268,8 +268,11 @@ def _buy_answer(
         # table then still distinguishes "cost nothing" from "never happened".
         ledger.release(reservation)
         raise
-    ledger.commit(reservation, diagnosis.cost_micros)
-
+    # Rendered before the commit so the charge and the answer are written in
+    # one transaction: a worker killed between two writes would leave the money
+    # spent and nothing kept, and the retry would pay for the same diagnosis again.
     body = render_comment(diagnosis, plan, log)
-    ledger.keep_answer(job.run_id, diagnosis=diagnosis.text, body=body)
+    ledger.commit(
+        reservation, diagnosis.cost_micros, keep=(diagnosis.text, body)
+    )
     return diagnosis.text, body, plan, log

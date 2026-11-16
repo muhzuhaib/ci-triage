@@ -20,6 +20,10 @@ completed. Every version from 0.5.0 onward is tagged when it is released.
   `run_budgets`, `reservations`, `idempotency_keys`, `triage_jobs` and
   `unposted_answers`.
 
+- A worker killed right after the provider was paid no longer pays again on the retry. The charge
+  and the kept answer are now written in one transaction (`Ledger.commit(..., keep=...)`), where
+  they used to be two, so a kill between them left the money spent and no answer to post.
+
 - A comment POST that fails is retried with the diagnosis already paid for, so a 502 from GitHub
   costs no more money and the answer still reaches the pull request at the ceiling. New table
   `unposted_answers`, created by `create_all`.
