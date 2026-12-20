@@ -4,7 +4,9 @@ import pytest
 
 from ci_triage.logs import (
     LogSection,
+    drop_after_last_error,
     prepare_log,
+    strip_colours,
     strip_timestamps,
     tail_to_chars,
 )
@@ -39,6 +41,60 @@ def test_strip_timestamps_leaves_text_that_merely_contains_a_timestamp():
     line = "assert deadline == 2026-07-29T23:12:55.4607494Z end"
 
     assert strip_timestamps(line) == line
+
+
+def test_strip_colours_removes_the_codes_and_keeps_the_text():
+    line = "\x1b[31m\x1b[1mFAILED\x1b[0m tests/test_api.py [2m]"
+
+    assert strip_colours(line) == "FAILED tests/test_api.py [2m]"
+
+
+def test_output_after_the_last_error_is_dropped():
+    """Post-job cleanup, cache uploads and ``if: always()`` steps come last.
+
+    They run after the step that failed, so on a long one the tail would hold
+    nothing but the runner tidying up.
+    """
+    log = (
+        "##[error]lint warning promoted to an error\n"
+        "assert 3 == 2\n"
+        "##[error]Process completed with exit code 1.\n"
+        "Post job cleanup.\n"
+        "git version 2.56.1\n"
+    )
+
+    assert drop_after_last_error(log) == (
+        "##[error]lint warning promoted to an error\n"
+        "assert 3 == 2\n"
+        "##[error]Process completed with exit code 1.\n"
+    )
+
+
+def test_a_log_with_no_error_marker_is_kept_whole():
+    log = "assert 3 == 2\nsome tool printed ##[error] in the middle of a line\n"
+
+    assert drop_after_last_error(log) == log
+
+
+def test_an_error_on_the_first_or_last_line_is_found():
+    assert drop_after_last_error("##[error]boom\ncleanup\n") == "##[error]boom\n"
+    assert drop_after_last_error("step\n##[error]boom") == "step\n##[error]boom"
+
+
+def test_long_cleanup_does_not_push_the_failure_out_of_the_tail():
+    stamp = "2026-07-29T23:12:55.4607494Z "
+    lines = (
+        [f"step {i}" for i in range(50)]
+        + ["\x1b[31massert 3 == 2\x1b[0m", "##[error]Process completed with exit code 1."]
+        + [f"Uploaded {i} of 900 files" for i in range(900)]
+    )
+    raw = "".join(f"{stamp}{line}\n" for line in lines)
+
+    prepared = prepare_log([LogSection("tests", raw)], 500)
+
+    assert "assert 3 == 2\n" in prepared.text
+    assert "Uploaded" not in prepared.text
+    assert "\x1b" not in prepared.text
 
 
 def test_tail_keeps_the_end_because_that_is_where_failures_are():

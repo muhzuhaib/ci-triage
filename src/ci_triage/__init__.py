@@ -14,7 +14,15 @@ from .idempotency import (
     IdempotencyError,
     IdempotencyStore,
 )
-from .logs import LogSection, PreparedLog, prepare_log, strip_timestamps, tail_to_chars
+from .logs import (
+    LogSection,
+    PreparedLog,
+    drop_after_last_error,
+    prepare_log,
+    strip_colours,
+    strip_timestamps,
+    tail_to_chars,
+)
 from .money import dollars_to_micros, format_micros, micros_to_dollars
 from .pricing import ExpiredPrice, ModelPrice, PriceTable, UnknownModel, load_prices
 from .runs import (
@@ -104,8 +112,10 @@ __all__ = [
     "parse_ledger_run_id",
     "plan_call",
     "plan_call_for_text",
+    "drop_after_last_error",
     "prepare_log",
     "process_next",
+    "strip_colours",
     "strip_timestamps",
     "tail_to_chars",
     "upper_bound_tokens",

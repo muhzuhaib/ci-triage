@@ -4,7 +4,7 @@ The estimator already answers "how many characters of log can this run afford?"
 (:func:`~ci_triage.estimate.budget_input_chars`). This module answers the
 question that follows, which is not arithmetic: *which* characters.
 
-Three decisions, each measured rather than assumed.
+Four decisions, each measured rather than assumed.
 
 **1. Strip the per-line timestamp, and it is not a tidiness change.** Every line
 of a downloaded Actions log is prefixed with ``2026-07-29T23:12:55.4607494Z ``,
@@ -24,7 +24,17 @@ pass. The failing assertion, the traceback and the ``Process completed with exit
 code 1`` are at the end. Truncating from the front therefore discards the part
 that is the same every time and keeps the part that is different this time.
 
-**3. The truncation note is paid for out of the budget, not added to it.** A
+**3. The end is the last error, not the last line.** A job does not stop writing
+when a step fails. Post-job cleanup, cache uploads and ``if: always()`` steps all
+come after the failure, and a tail taken from the last line pays for them first.
+Over one recent failed job from each of 99 public projects, the median job
+wrote 3,180 characters after its last ``##[error]`` line and 13 of them wrote
+more than 8,000. So the log is cut at that line before the tail is taken. Colour
+codes go as well: they are invisible in a terminal and meaningless in a prompt,
+and in 14 of those logs they were over a tenth of the characters.
+``tools/log_survey.py`` keeps measuring both.
+
+**4. The truncation note is paid for out of the budget, not added to it.** A
 note that says what was dropped is itself input, and a bound that is exceeded by
 the machinery announcing the bound is not a bound. The same rule covers the
 per-job headers below. Everything this module emits is counted.
@@ -47,6 +57,13 @@ from typing import NamedTuple
 #: documented as fixed.
 _TIMESTAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d+Z ", re.MULTILINE)
 
+#: ANSI escape sequences, which is how build tools colour their output.
+_COLOUR = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+#: How the runner marks a line as an error. Only at the start of a line: the same
+#: text in the middle of one is a tool talking about the marker.
+_ERROR_MARKER = "##[error]"
+
 #: Written where lines were removed. The count is filled in per call; the
 #: formatted length is charged against the budget before any log is kept.
 _NOTE = "[... {dropped} earlier lines dropped to fit the run's budget ...]"
@@ -66,6 +83,25 @@ def strip_timestamps(text: str) -> str:
     the line most likely to be quoted back in a diagnosis.
     """
     return _TIMESTAMP.sub("", text.lstrip(_BOM))
+
+
+def strip_colours(text: str) -> str:
+    """Remove ANSI colour codes, which cost tokens and say nothing in a prompt."""
+    return _COLOUR.sub("", text)
+
+
+def drop_after_last_error(text: str) -> str:
+    """Cut what the job wrote after its last error line.
+
+    Expects timestamps to be gone already, since the marker only counts at the
+    start of a line. A log with no marker is returned whole: there is nothing to
+    say where the failure ended, and guessing could remove it.
+    """
+    start = text.rfind(f"\n{_ERROR_MARKER}") + 1
+    if start == 0 and not text.startswith(_ERROR_MARKER):
+        return text
+    end = text.find("\n", start)
+    return text if end == -1 else text[: end + 1]
 
 
 class Tail(NamedTuple):
@@ -179,13 +215,19 @@ def prepare_log(
     ``max_chars`` comes from :func:`~ci_triage.estimate.budget_input_chars`, so
     it is what the run can still afford rather than what the log happens to be.
     The headers and any truncation notes are counted inside it.
+
+    ``strip`` removes timestamps, colour codes and whatever follows the last
+    error. Turn it off for text that did not come from the runner.
     """
     if max_chars < 0:
         raise ValueError("max_chars cannot be negative")
     if not sections:
         return PreparedLog("", 0, 0, 0)
 
-    bodies = [strip_timestamps(s.text) if strip else s.text for s in sections]
+    bodies = [
+        drop_after_last_error(strip_colours(strip_timestamps(s.text))) if strip else s.text
+        for s in sections
+    ]
     original = sum(len(b) for b in bodies)
 
     # Headers are input too, so they are charged first and the log competes for
