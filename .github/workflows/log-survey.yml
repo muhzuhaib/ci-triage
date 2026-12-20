@@ -1,0 +1,71 @@
+# Surveys a failed job log from one public project on most weekdays and commits
+# the measurements. See tools/log_survey.py for what is measured and why.
+#
+# GitHub starts scheduled runs late when it is busy, sometimes by many hours, so
+# there are several start times a day. The first one to get through does the
+# day's work and the others find nothing due. A run that Friday's schedule
+# delays into Saturday finds nothing due either.
+name: Log survey
+
+on:
+  schedule:
+    - cron: "26 1 * * 1-5"
+    - cron: "49 5 * * 1-5"
+    - cron: "14 10 * * 1-5"
+    - cron: "33 14 * * 1-5"
+    - cron: "57 18 * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: log-survey
+  cancel-in-progress: false
+
+jobs:
+  survey:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      # The branch rather than the triggering commit: a run that waited behind
+      # another has to see the measurement that one pushed.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref_name }}
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      # Pinned in full, so a release of something unrelated cannot stop the survey.
+      - run: |
+          python -m pip install -q --no-deps -r .github/log-survey-pins.txt
+          python -m pip install -q --no-deps -e .
+
+      - name: How many are due today
+        id: due
+        run: |
+          count=$(python tools/log_survey.py due)
+          echo "count=$count" | tee -a "$GITHUB_OUTPUT"
+
+      - name: The log preparation passes its tests
+        if: steps.due.outputs.count != '0'
+        run: python -m pytest -q tests/test_logs.py tests/test_tokens.py tests/test_github.py tests/test_log_survey.py
+
+      - name: Survey and commit
+        if: steps.due.outputs.count != '0'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python tools/log_survey.py next --message "$RUNNER_TEMP/message.txt"
+          if [ "$(date -u +%u)" -gt 5 ]; then
+            echo "the week ended while this was running"
+            exit 0
+          fi
+          git config user.name "Muhammad Zuhaib Zahid"
+          git config user.email "288755265+muhzuhaib@users.noreply.github.com"
+          git add survey docs/log-survey.md
+          git commit -q -F "$RUNNER_TEMP/message.txt"
+          git pull -q --rebase
+          git push -q

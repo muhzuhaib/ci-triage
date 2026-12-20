@@ -12,7 +12,20 @@ completed. Every version from 0.5.0 onward is tagged when it is released.
 
 ## [Unreleased]
 
+### Added
+
+- `tools/log_survey.py` and a weekday workflow that runs it: one recent failed job from a public
+  project is put through the package's own log preparation and the measurements are committed to
+  `survey/`, with a summary in `docs/log-survey.md`. No log text is stored.
+- `strip_colours` and `drop_after_last_error`, the two steps `prepare_log` gained below.
+
 ### Fixed
+
+- The end of a log is now its last `##[error]` line. Post-job cleanup and `if: always()` steps are
+  written after the failure, and a long one filled the whole tail, so the diagnosis was paid for and
+  never saw the error. Colour codes are removed as well. On 99 failed jobs from public projects, the
+  number with no failure line left in an 8,000 character tail went from 15 to 1, and none kept fewer
+  than before. `PreparedLog.original_chars` now counts the log without either.
 
 - A repository with a long name no longer fails on Postgres: the `run_id` columns
   now hold the longest id GitHub can produce. `create_all` does not alter existing

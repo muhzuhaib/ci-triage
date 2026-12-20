@@ -236,7 +236,29 @@ punctuation tokenises worse than the English and code around it. The same budget
 
 What is left is truncated from the front, because a CI log opens with runner provisioning and
 dependency resolution, which are identical on the runs that pass, and ends with the failing
-assertion, which is not. Several failed jobs share the budget by water filling: equal shares, and a
+assertion, which is not.
+
+"Ends" needs care. A job goes on writing after a step fails: cleanup, cache uploads, `if: always()`
+steps. So the log is cut at its last `##[error]` line first, and colour codes are dropped with the
+timestamps. Measured on one recent failed job from each of 99 public projects, counting the lines of
+the failing step that mention an error (90 of the jobs had any):
+
+| Characters kept | Jobs where no failure line survived, before | after |
+|---|---:|---:|
+| 4,000 | 33 | 3 |
+| 8,000 | 15 | 1 |
+| 16,000 | 7 | 1 |
+| 32,000 | 4 | 1 |
+
+No job kept fewer of its failure lines than before at any of the four sizes. Every job is listed, with
+a link, in [`docs/tail-comparison.json`](docs/tail-comparison.json).
+
+That is 99 logs on one day. [`tools/log_survey.py`](tools/log_survey.py) carries on from there: on
+most weekdays it takes a failed job from one of those projects, runs it through this code and commits
+the measurements to [the log survey](docs/log-survey.md), including where the claims above do not
+hold.
+
+Several failed jobs share the budget by water filling: equal shares, and a
 job whose log is smaller than its share returns the remainder to the ones still over. The per-job
 headers and the note saying what was dropped are counted inside the ceiling rather than added on
 top, because a bound exceeded by the machinery announcing the bound is not a bound.
