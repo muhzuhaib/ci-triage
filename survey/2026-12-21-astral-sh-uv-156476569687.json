@@ -1,0 +1,25 @@
+{
+  "date": "2026-12-21",
+  "repo": "astral-sh/uv",
+  "language": "Rust",
+  "job": "check / docs / mkdocs",
+  "job_id": 156476569687,
+  "url": "https://github.com/astral-sh/uv/actions/runs/50709429606/job/156476569687",
+  "lines": 2559,
+  "raw_chars": 268054,
+  "chars": 194045,
+  "tokens": 57047,
+  "timestamp_char_share": 0.2761,
+  "timestamp_token_share": 0.4425,
+  "colour_code_char_share": 0.0003,
+  "chars_per_token": 3.401,
+  "bound_holds": true,
+  "chars_after_last_error": 2326,
+  "failure_lines": 11,
+  "failure_lines_kept": {
+    "4000": 10,
+    "8000": 11,
+    "16000": 11,
+    "32000": 11
+  }
+}
