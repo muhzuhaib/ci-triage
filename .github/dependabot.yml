@@ -1,5 +1,7 @@
 version: 2
 
+# Paused while the scheduled measurements run: they need the versions to stand
+# still. Security updates are a separate setting and still arrive.
 updates:
   # Actions pin themselves to a major tag, which keeps moving under us until a
   # major is deprecated and CI starts warning. A monthly check is enough to
@@ -8,6 +10,7 @@ updates:
     directory: "/"
     schedule:
       interval: monthly
+    open-pull-requests-limit: 0
     commit-message:
       prefix: "Update"
     groups:
@@ -21,6 +24,7 @@ updates:
     directory: "/"
     schedule:
       interval: monthly
+    open-pull-requests-limit: 0
     commit-message:
       prefix: "Update"
     groups:

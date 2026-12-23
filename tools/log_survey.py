@@ -42,7 +42,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
 from ci_triage.github import GitHubClient, GitHubError, JobRef  # noqa: E402
-from ci_triage.logs import LogSection, prepare_log, strip_timestamps  # noqa: E402
+from ci_triage.logs import LogSection, prepare_log, strip_colours, strip_timestamps  # noqa: E402
 from ci_triage.tokens import upper_bound_tokens  # noqa: E402
 
 SURVEY = ROOT / "survey"
@@ -61,8 +61,17 @@ MIN_CHARS = 5_000
 #: The largest log seen was 114 MB, and tokenising it took a minute on its own.
 MAX_CHARS = 20_000_000
 
-#: The last weekday the scheduled job surveys a log.
-LAST_DAY = date(2027, 12, 20)
+#: How many logs the scheduled job surveys: one group per week, one digit per day
+#: from Monday to Friday. Drawn at random once and then fixed.
+FIRST_DAY = date(2026, 12, 21)
+LAST_DAY = date(2027, 12, 31)
+_WEEKS = """
+    10000 01102 00000 20000 10000 01000 02100 02220 00002 21101 11011 02110 01110
+    21000 10110 01010 10120 11201 00021 10020 01101 01001 20011 11002 11100 10111
+    00110 12000 02011 01020 12002 22111 01000 00102 12000 21101 10000 10110 00110
+    10012 01000 11001 00010 02000 10210 11100 00100 21201 10201 01220 12010 10011
+    20212 01100
+""".split()
 
 _ERROR_MARKER = "##[error]"
 _EXIT_CODE = re.compile(r"##\[error\]Process completed with exit code \d+")
@@ -105,7 +114,9 @@ def failing_step(lines: list[str]) -> range:
 def measure(name: str, raw: str, count_tokens: Callable[[str], int]) -> dict:
     """Run the package's own log preparation over one log and measure the result."""
     body = strip_timestamps(raw)
-    lines = body.splitlines(keepends=True)
+    # Counted as prepare_log counts them, after the colour codes are gone: removing
+    # one can join two lines, and the numbers below are compared with its own.
+    lines = strip_colours(body).splitlines(keepends=True)
     raw_tokens, tokens = count_tokens(raw), count_tokens(body)
     step = failing_step(lines)
     failures = [i for i in step if is_failure_line(lines[i])]
@@ -212,14 +223,14 @@ def find_log(
 
 
 def quota(day: date) -> int:
-    """How many logs the schedule surveys on a day: none or one.
+    """How many logs the schedule surveys on a day: none, one or two.
 
-    Drawn from the date, so every attempt on the same day gets the same answer.
-    Weekends are always zero.
+    Read from a fixed table, so every attempt on the same day gets the same
+    answer. Weekends are always zero.
     """
-    if day.weekday() >= 5 or day > LAST_DAY:
+    if not FIRST_DAY <= day <= LAST_DAY or day.weekday() >= 5:
         return 0
-    return 0 if random.Random(f"ci-triage {day.isoformat()}").random() < 0.4 else 1
+    return int(_WEEKS[(day - FIRST_DAY).days // 7][day.weekday()])
 
 
 def records() -> list[dict]:
@@ -345,13 +356,18 @@ def survey_one(
             break
         try:
             found = find_log(client, repo, seen)
-        except GitHubError as exc:
-            print(f"{repo}: {exc}", file=sys.stderr)
+            if found is None:
+                print(f"{repo}: no failed log to read", file=sys.stderr)
+                continue
+            job, run, text = found
+            measured = measure(job.name, text, count_tokens)
+        except (KeyboardInterrupt, SystemExit):
+            raise
+        except BaseException as exc:
+            # Whatever one project's log does, the next project is still there.
+            # BaseException, because that is what a panic in the tokeniser raises.
+            print(f"{repo}: {type(exc).__name__}: {exc}", file=sys.stderr)
             continue
-        if found is None:
-            print(f"{repo}: no failed log to read", file=sys.stderr)
-            continue
-        job, run, text = found
         return {
             "date": day.isoformat(),
             "repo": repo,
@@ -359,7 +375,7 @@ def survey_one(
             "job": job.name,
             "job_id": job.id,
             "url": f"https://github.com/{repo}/actions/runs/{run['id']}/job/{job.id}",
-            **measure(job.name, text, count_tokens),
+            **measured,
         }
     return None
 

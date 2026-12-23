@@ -75,6 +75,14 @@ def test_failure_lines_kept_grows_with_the_budget():
     assert kept["32000"] == 2
 
 
+def test_progress_lines_do_not_make_dropped_errors_look_kept():
+    # A carriage return, a colour code and a newline are two lines until the
+    # code is removed, and one after.
+    noisy = ["10%\r\x1b[K"] * 300 + ["error: early"] * 50 + ["Compiling one crate"] * 250
+    result = log_survey.measure("job", a_log(noisy + ["##[error]Process completed"]), words)
+    assert result["failure_lines_kept"]["4000"] <= 1
+
+
 def test_counts_of_zero_and_the_exit_code_line_are_not_failure_lines():
     lines = ["0 failed, 12 passed", "##[error]Process completed with exit code 1.", "0 errors"]
     assert not any(log_survey.is_failure_line(line) for line in lines)
@@ -178,6 +186,39 @@ def test_projects_that_never_have_a_log_do_not_block_the_rest(monkeypatch, tmp_p
     assert log_survey.survey_one(None, MONDAY, words)["repo"] == "live/one"
 
 
+def test_a_log_that_breaks_the_measurement_does_not_stop_the_survey(monkeypatch, tmp_path):
+    # The tokeniser is written in Rust, and its panics are not Exceptions.
+    class Panic(BaseException):
+        pass
+
+    def find(client, repo, seen):
+        if repo == "bad/json":
+            raise ValueError("not JSON")
+        text = "bad log" if repo == "bad/log" else FAILING
+        return log_survey.JobRef(id=2, name="test", conclusion="failure"), {"id": 9}, text
+
+    def count(text):
+        if "bad log" in text:
+            raise Panic
+        return words(text)
+
+    projects = [("bad/json", "Go"), ("bad/log", "Go"), ("live/one", "Go")]
+    monkeypatch.setattr(log_survey, "SURVEY", tmp_path)
+    monkeypatch.setattr(log_survey, "read_projects", lambda: projects)
+    monkeypatch.setattr(log_survey, "order", lambda projects, done, day: projects)
+    monkeypatch.setattr(log_survey, "find_log", find)
+    assert log_survey.survey_one(None, MONDAY, count)["repo"] == "live/one"
+
+
+def test_a_cancelled_survey_stops(monkeypatch):
+    def cancel(*args):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(log_survey, "find_log", cancel)
+    with pytest.raises(KeyboardInterrupt):
+        log_survey.survey_one(None, MONDAY, words)
+
+
 def log_survey_hit(repo):
     return log_survey.JobRef(id=2, name="test", conclusion="failure"), {"id": 9}, FAILING
 
@@ -195,19 +236,22 @@ def test_the_project_list_is_valid():
 def test_nothing_runs_at_the_weekend_or_after_the_last_day():
     saturday = date(2027, 3, 6)
     assert log_survey.quota(saturday) == log_survey.quota(saturday + timedelta(1)) == 0
-    after = [log_survey.LAST_DAY + timedelta(n) for n in range(1, 30)]
-    assert sum(map(log_survey.quota, after)) == 0
+    assert log_survey.LAST_DAY == date(2027, 12, 31)
+    outside = [log_survey.LAST_DAY + timedelta(n) for n in range(1, 30)]
+    outside += [log_survey.FIRST_DAY - timedelta(n) for n in range(1, 30)]
+    assert sum(map(log_survey.quota, outside)) == 0
 
 
-def test_some_weekdays_are_left_out():
+def test_the_number_of_logs_varies():
     weekdays = [MONDAY + timedelta(n) for n in range(100) if (MONDAY + timedelta(n)).weekday() < 5]
-    assert {log_survey.quota(day) for day in weekdays} == {0, 1}
+    assert {log_survey.quota(day) for day in weekdays} == {0, 1, 2}
 
 
 def test_due_counts_what_already_ran_today(monkeypatch):
-    monkeypatch.setattr(log_survey, "quota", lambda day: 1)
-    assert log_survey.due(MONDAY, []) == 1
-    assert log_survey.due(MONDAY, [{"date": "2027-03-01"}]) == 0
+    monkeypatch.setattr(log_survey, "quota", lambda day: 2)
+    assert log_survey.due(MONDAY, []) == 2
+    assert log_survey.due(MONDAY, [{"date": "2027-03-01"}]) == 1
+    assert log_survey.due(MONDAY, [{"date": "2027-03-01"}] * 3) == 0
 
 
 # ------------------------------------------------------------------ the report

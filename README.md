@@ -254,8 +254,8 @@ No job kept fewer of its failure lines than before at any of the four sizes. Eve
 a link, in [`docs/tail-comparison.json`](docs/tail-comparison.json).
 
 That is 99 logs on one day. [`tools/log_survey.py`](tools/log_survey.py) carries on from there: on
-most weekdays it takes a failed job from one of those projects, runs it through this code and commits
-the measurements to [the log survey](docs/log-survey.md), including where the claims above do not
+most weekdays it takes one or two failed jobs from those projects, runs them through this code and
+commits the measurements to [the log survey](docs/log-survey.md), including where the claims above do not
 hold.
 
 Several failed jobs share the budget by water filling: equal shares, and a
