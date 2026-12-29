@@ -1,0 +1,25 @@
+{
+  "date": "2026-12-29",
+  "repo": "netty/netty",
+  "language": "Java",
+  "job": "Auto-port #19125 to 4.1",
+  "job_id": 161960658802,
+  "url": "https://github.com/netty/netty/actions/runs/52350014074/job/161960658802",
+  "lines": 627,
+  "raw_chars": 59372,
+  "chars": 41362,
+  "tokens": 14745,
+  "timestamp_char_share": 0.3033,
+  "timestamp_token_share": 0.4267,
+  "colour_code_char_share": 0.0043,
+  "chars_per_token": 2.805,
+  "bound_holds": true,
+  "chars_after_last_error": 4132,
+  "failure_lines": 3,
+  "failure_lines_kept": {
+    "4000": 3,
+    "8000": 3,
+    "16000": 3,
+    "32000": 3
+  }
+}
