@@ -1,0 +1,25 @@
+{
+  "date": "2026-12-30",
+  "repo": "dotnet/maui",
+  "language": "C#",
+  "job": "prepare",
+  "job_id": 162898348701,
+  "url": "https://github.com/dotnet/maui/actions/runs/52639761428/job/162898348701",
+  "lines": 3169,
+  "raw_chars": 376241,
+  "chars": 284339,
+  "tokens": 88613,
+  "timestamp_char_share": 0.2443,
+  "timestamp_token_share": 0.3906,
+  "colour_code_char_share": 0.0001,
+  "chars_per_token": 3.209,
+  "bound_holds": true,
+  "chars_after_last_error": 2849,
+  "failure_lines": 1,
+  "failure_lines_kept": {
+    "4000": 1,
+    "8000": 1,
+    "16000": 1,
+    "32000": 1
+  }
+}
