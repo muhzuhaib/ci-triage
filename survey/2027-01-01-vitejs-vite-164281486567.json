@@ -1,0 +1,25 @@
+{
+  "date": "2027-01-01",
+  "repo": "vitejs/vite",
+  "language": "TypeScript",
+  "job": "Build&Test: node-26, windows-latest",
+  "job_id": 164281486567,
+  "url": "https://github.com/vitejs/vite/actions/runs/53053552220/job/164281486567",
+  "lines": 663,
+  "raw_chars": 103459,
+  "chars": 84260,
+  "tokens": 48514,
+  "timestamp_char_share": 0.1856,
+  "timestamp_token_share": 0.1909,
+  "colour_code_char_share": 0.4952,
+  "chars_per_token": 1.737,
+  "bound_holds": true,
+  "chars_after_last_error": 1802,
+  "failure_lines": 11,
+  "failure_lines_kept": {
+    "4000": 8,
+    "8000": 11,
+    "16000": 11,
+    "32000": 11
+  }
+}
