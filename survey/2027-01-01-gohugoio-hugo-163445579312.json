@@ -1,0 +1,25 @@
+{
+  "date": "2027-01-01",
+  "repo": "gohugoio/hugo",
+  "language": "Go",
+  "job": "test (1.27.x, windows-latest)",
+  "job_id": 163445579312,
+  "url": "https://github.com/gohugoio/hugo/actions/runs/52803157020/job/163445579312",
+  "lines": 6868,
+  "raw_chars": 536761,
+  "chars": 337588,
+  "tokens": 123409,
+  "timestamp_char_share": 0.3711,
+  "timestamp_token_share": 0.4863,
+  "colour_code_char_share": 0.0016,
+  "chars_per_token": 2.736,
+  "bound_holds": true,
+  "chars_after_last_error": 8263,
+  "failure_lines": 3,
+  "failure_lines_kept": {
+    "4000": 1,
+    "8000": 1,
+    "16000": 1,
+    "32000": 3
+  }
+}
